@@ -1,6 +1,6 @@
 import { derived, get, writable } from "svelte/store";
-import { clone, normalizeState, reconcileDayModel, touchState } from "./state";
-import type { Activity, RythmState, SyncService, SystemPurchase, ViewName } from "./types";
+import { activityMap, clone, normalizeState, reconcileDayModel, touchState } from "./state";
+import type { Activity, RythmSettings, RythmState, SyncService, SystemPurchase, TimelineItem, ViewName } from "./types";
 
 export const appState = writable<RythmState | null>(null);
 export const currentView = writable<ViewName>("week");
@@ -54,3 +54,11 @@ export function switchView(view: ViewName): void {
 }
 
 export const activeActivities = derived(appState, ($state): Activity[] => ($state?.activities || []).filter((activity) => !activity.archived));
+export const activityLookup = derived(appState, ($state): Map<string, Activity> => $state ? activityMap($state) : new Map());
+export const timelineItems = derived(appState, ($state): TimelineItem[] => $state?.timeline || []);
+export const weekSettings = derived(appState, ($state): RythmSettings | null => $state?.settings || null);
+export const weekStartClockMin = derived(weekSettings, ($settings): number => $settings?.weekStartClockMin || 0);
+export const timeStepMin = derived(weekSettings, ($settings): number => $settings?.timeStepMin || 5);
+export const smartWeekGrid = derived(weekSettings, ($settings): boolean => $settings?.smartWeekGrid !== false);
+export const sleepActivityId = derived(weekSettings, ($settings): string => $settings?.sleepActivityId || "");
+export const mobileWeekScale = derived(weekSettings, ($settings): number => $settings?.mobileWeekScale || 1);

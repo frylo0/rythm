@@ -1,4 +1,6 @@
-import { readable } from "svelte/store";
+import { derived, readable } from "svelte/store";
+import { weekStartClockMin } from "./stores";
+import { currentScenarioMinute, currentWeekdayIndex } from "./weekViewModel";
 
 const CURRENT_TIME_UPDATE_MS = 30_000;
 
@@ -35,5 +37,14 @@ export const currentDate = readable(new Date(), (set) => {
     document.removeEventListener("focusin", sync);
     document.removeEventListener("pointerdown", sync);
     document.removeEventListener("resume", sync);
+  };
+});
+
+export const currentWeekTime = derived([currentDate, weekStartClockMin], ([$currentDate, $weekStartClockMin]) => {
+  const todayIndex = currentWeekdayIndex($currentDate);
+  return {
+    date: $currentDate,
+    todayIndex,
+    currentAbsMin: currentScenarioMinute($currentDate, $weekStartClockMin, todayIndex)
   };
 });

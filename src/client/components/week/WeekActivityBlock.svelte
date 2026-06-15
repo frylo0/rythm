@@ -1,27 +1,35 @@
 <script lang="ts">
-  import { editMode } from "../../lib/stores";
-  import type { Activity, ActivityTimelineItem, RythmState } from "../../lib/types";
-  import type { ColumnRow } from "../../lib/weekViewModel";
+  import { currentWeekTime } from "../../lib/currentTime";
+  import { activityLookup, editMode, sleepActivityId, timelineItems } from "../../lib/stores";
+  import type { ActivityTimelineItem, DayColumn } from "../../lib/types";
+  import {
+    blockStyle,
+    decorativeBlockStyle,
+    floatingBlockStyle,
+    isCompact,
+    isCurrentActivity,
+    isOutsideDay,
+    isSleepItem,
+    itemOverlaps,
+    shouldShowEndTime
+  } from "../../lib/weekViewModel";
+  import type { ColumnRow, WeekLayout } from "../../lib/weekViewModel";
   import ActivityEditControls from "./ActivityEditControls.svelte";
   import ActivityReadOnly from "./ActivityReadOnly.svelte";
   import CurrentTimeMarker from "./CurrentTimeMarker.svelte";
 
   type DragMode = "start" | "end" | "move";
+  type StyleMode = "normal" | "floating" | "decorative";
 
-  export let state: RythmState;
   export let item: ActivityTimelineItem;
-  export let activity: Activity | undefined;
+  export let column: DayColumn | null = null;
+  export let renderLayout: WeekLayout;
+  export let styleMode: StyleMode = "normal";
   export let rows: ColumnRow[] = [];
   export let rowIndex = -1;
-  export let styleText = "";
-  export let currentAbsMin = 0;
-  export let isCurrent = false;
-  export let showEndTime = true;
-  export let compact = false;
-  export let hasOverlap = false;
-  export let outsideDay = false;
-  export let systemSleep = false;
-  export let title = "Нет активности";
+  export let endTimeOverrides: Record<string, boolean> = {};
+  export let markSystemSleep = false;
+  export let showCurrentMarker = true;
   export let passItemToClick = true;
   export let showArchived = true;
   export let onBlockClick: (id: string, item?: ActivityTimelineItem, rows?: ColumnRow[], rowIndex?: number, isCurrent?: boolean) => void = () => {};
@@ -31,6 +39,23 @@
   export let onUpdateStart: (item: ActivityTimelineItem, value: string) => void = () => {};
   export let onUpdateEnd: (item: ActivityTimelineItem, value: string) => void = () => {};
   export let onUpdateDurationParts: (item: ActivityTimelineItem, hours: string | number, minutes: string | number) => void = () => {};
+
+  $: activity = $activityLookup.get(item.activityId);
+  $: sleepLike = isSleepItem(item, $sleepActivityId);
+  $: title = activity ? activity.name : (sleepLike ? "Сон" : "Нет активности");
+  $: currentAbsMin = $currentWeekTime.currentAbsMin;
+  $: isCurrent = showCurrentMarker && isCurrentActivity(currentAbsMin, item);
+  $: showEndTime = shouldShowEndTime(endTimeOverrides, rows, rowIndex, item, isCurrent);
+  $: compact = isCompact(item);
+  $: hasOverlap = itemOverlaps(item, $timelineItems);
+  $: outsideDay = column ? isOutsideDay(item, column, $sleepActivityId) : false;
+  $: styleText = styleMode === "decorative"
+    ? decorativeBlockStyle(activity, $editMode)
+    : styleMode === "floating"
+      ? floatingBlockStyle(activity, item, $editMode, renderLayout)
+      : column
+        ? blockStyle(column, activity, item, $editMode, renderLayout)
+        : "";
 
   function handleClick(): void {
     if (passItemToClick) {
@@ -48,7 +73,7 @@
   class:is-compact={compact}
   class:has-overlap={hasOverlap}
   class:is-outside-day={outsideDay}
-  class:system-sleep={systemSleep}
+  class:system-sleep={markSystemSleep}
   class:is-current-activity={isCurrent}
   class="week-block"
   style={styleText}
@@ -57,14 +82,14 @@
   on:dblclick|stopPropagation={() => onOpenItem(item.id)}
 >
   {#if isCurrent}
-    <CurrentTimeMarker {state} {currentAbsMin} from={item.startAbsMin} to={item.endAbsMin} />
+    <CurrentTimeMarker from={item.startAbsMin} to={item.endAbsMin} />
   {/if}
   <span class="resize-trigger resize-trigger-start" aria-hidden="true" on:pointerdown={(event) => onStartDrag(event, item, "start")}></span>
   <strong class="week-block-title" on:pointerdown={(event) => onStartDrag(event, item, "move")}>{title}</strong>
   {#if $editMode}
-    <ActivityEditControls {state} {item} {onUpdateStart} {onUpdateEnd} {onUpdateDurationParts} />
+    <ActivityEditControls {item} {onUpdateStart} {onUpdateEnd} {onUpdateDurationParts} />
   {:else}
-    <ActivityReadOnly {state} {item} {showEndTime} />
+    <ActivityReadOnly {item} {showEndTime} />
   {/if}
   {#if showArchived && activity?.archived}<small>архив</small>{/if}
   <span class="resize-trigger resize-trigger-end" aria-hidden="true" on:pointerdown={(event) => onStartDrag(event, item, "end")}></span>

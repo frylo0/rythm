@@ -1,17 +1,19 @@
 <script lang="ts">
+  import { currentWeekTime } from "../../lib/currentTime";
   import { editMode } from "../../lib/stores";
   import { durationText } from "../../lib/state";
-  import type { RythmState } from "../../lib/types";
+  import type { DayColumn } from "../../lib/types";
+  import { hasCurrentTime, isCurrentRange } from "../../lib/weekViewModel";
   import CurrentTimeMarker from "./CurrentTimeMarker.svelte";
 
-  export let state: RythmState;
+  export let column: DayColumn;
   export let from = 0;
   export let to = 0;
   export let styleText = "";
-  export let currentAbsMin = 0;
-  export let isCurrent = false;
   export let afterDay = false;
   export let onInsertAt: (atAbsMin: number, freeUntilAbsMin: number) => void = () => {};
+
+  $: isCurrent = hasCurrentTime(column, $currentWeekTime.todayIndex, $currentWeekTime.currentAbsMin) && isCurrentRange($currentWeekTime.currentAbsMin, from, to);
 </script>
 
 <button
@@ -24,7 +26,7 @@
   on:click={() => onInsertAt(from, to)}
 >
   {#if isCurrent}
-    <CurrentTimeMarker {state} {currentAbsMin} {from} {to} />
+    <CurrentTimeMarker {from} {to} />
   {/if}
   <span>{durationText(to - from)}</span>
 </button>

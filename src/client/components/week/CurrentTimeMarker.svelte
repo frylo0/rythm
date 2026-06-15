@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { formatClock } from "../../lib/state";
-  import type { RythmState } from "../../lib/types";
+  import { currentWeekTime } from "../../lib/currentTime";
+  import { weekStartClockMin } from "../../lib/stores";
+  import { formatClockAt } from "../../lib/weekViewModel";
 
-  export let currentAbsMin = 0;
   export let from = 0;
   export let to = 0;
-  export let state: RythmState;
 
   $: duration = Math.max(1, to - from);
+  $: currentAbsMin = $currentWeekTime.currentAbsMin;
   $: progress = Math.min(100, Math.max(0, ((currentAbsMin - from) / duration) * 100));
-  $: label = `Сейчас ${formatClock(Math.floor(currentAbsMin), state)}`;
+  $: label = `Сейчас ${formatClockAt(Math.floor(currentAbsMin), $weekStartClockMin)}`;
 </script>
 
 <span class="current-time-marker" style={`top:${progress}%`} aria-label={label}></span>

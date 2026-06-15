@@ -1,16 +1,17 @@
 <script lang="ts">
-  import { durationText, formatClock } from "../../lib/state";
-  import type { ActivityTimelineItem, RythmState } from "../../lib/types";
+  import { weekStartClockMin } from "../../lib/stores";
+  import { durationText } from "../../lib/state";
+  import type { ActivityTimelineItem } from "../../lib/types";
+  import { formatClockAt } from "../../lib/weekViewModel";
 
   export let item: ActivityTimelineItem;
-  export let state: RythmState;
   export let showEndTime = true;
 </script>
 
 <span class:has-single-time={!showEndTime} class="week-block-times">
-  <span>{formatClock(item.startAbsMin, state)}</span>
+  <span>{formatClockAt(item.startAbsMin, $weekStartClockMin)}</span>
   {#if showEndTime}
-    <span>{formatClock(item.endAbsMin, state)}</span>
+    <span>{formatClockAt(item.endAbsMin, $weekStartClockMin)}</span>
   {/if}
 </span>
 <em class="week-block-duration">{durationText(item.endAbsMin - item.startAbsMin)}</em>

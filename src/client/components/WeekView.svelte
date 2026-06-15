@@ -2,15 +2,13 @@
   import { onMount, tick } from "svelte";
   import { get } from "svelte/store";
   import WeekDay from "./week/WeekDay.svelte";
-  import { currentDate } from "../lib/currentTime";
-  import { appState, editMode, mutateState, selectedActivityId, selectedSystem, showToast } from "../lib/stores";
-  import { activityMap, clampToStep, DAY_MIN, dayColumns, now, parseClock, uid, validateState } from "../lib/state";
+  import { activityLookup, appState, editMode, mobileWeekScale, mutateState, selectedActivityId, selectedSystem, showToast, timeStepMin } from "../lib/stores";
+  import { clampToStep, DAY_MIN, dayColumns, now, parseClock, uid, validateState } from "../lib/state";
   import { minuteFromY } from "../lib/weekLayout.mjs";
-  import { columnAfterRows, columnRows, createWeekLayout, CURRENT_TIME_FOCUS_AFTER_MS, currentScenarioMinute, currentWeekdayIndex, defaultShowEndTime, emptyWeekLayout, hasAttachedNextBlock, logWeekMap, projectionEm, ROOT_FONT_PX, sleepAfter, weekUnit } from "../lib/weekViewModel";
+  import { columnAfterRows, columnRows, createWeekLayout, CURRENT_TIME_FOCUS_AFTER_MS, defaultShowEndTime, emptyWeekLayout, hasAttachedNextBlock, logWeekMap, projectionEm, ROOT_FONT_PX, sleepAfter, weekUnit } from "../lib/weekViewModel";
   import type { ActivityTimelineItem, DayColumn, DayEndTimelineItem, DayStartTimelineItem, RythmState } from "../lib/types";
   import type { ColumnRow, WeekLayout } from "../lib/weekViewModel";
 
-  export let state: RythmState;
   export let onOpenItem: (id: string) => void = () => {};
   export let onOpenDraftItem: (draft: { activityId: string; startAbsMin: number; endAbsMin: number; replaceItemId?: string }) => void = () => {};
   export let onOpenDayEnd: (id: string) => void = () => {};
@@ -43,22 +41,29 @@
   let endTimeOverrides: Record<string, boolean> = {};
   let weekLayout: WeekLayout = emptyWeekLayout();
   let drag: DragState | null = null;
+  let state: RythmState | null = null;
 
-  $: columns = dayColumns(state);
-  $: rowsByColumn = columns.map((column) => columnRows(column, state));
-  $: afterRowsByColumn = columns.map((column, columnIndex) => columnAfterRows(column, columnIndex, columns, state));
-  $: sleepsByColumn = columns.map((column) => sleepAfter(column, state));
-  $: if (!drag) weekLayout = createWeekLayout(columns, rowsByColumn, $editMode, state);
+  $: state = isLoadedState($appState) ? $appState : null;
+  $: columns = state ? dayColumns(state) : [];
+  $: rowsByColumn = state ? columns.map((column) => columnRows(column, state!)) : [];
+  $: afterRowsByColumn = state ? columns.map((column, columnIndex) => columnAfterRows(column, columnIndex, columns, state!)) : [];
+  $: sleepsByColumn = state ? columns.map((column) => sleepAfter(column, state!)) : [];
+  $: if (!drag && state) weekLayout = createWeekLayout(columns, rowsByColumn, $editMode, state.settings);
   $: renderLayout = drag?.layout || weekLayout;
-  $: if (state.settings.weekMapLogging && !drag) logWeekMap(columns, rowsByColumn, weekLayout, state);
-  $: map = activityMap(state);
-  $: warnings = validateState(state);
+  $: if (state?.settings.weekMapLogging && !drag) logWeekMap(columns, rowsByColumn, weekLayout, state);
+  $: warnings = state ? validateState(state) : [];
   $: visibleWarnings = warnings.filter((warning) =>
     warning !== "Есть пересечения активностей." &&
     (!$editMode || warning !== "Есть активность, пересекающая системный конец дня.")
   );
-  $: todayIndex = currentWeekdayIndex($currentDate);
-  $: currentAbsMin = currentScenarioMinute($currentDate, state, todayIndex);
+
+  function timeStep(): number {
+    return $timeStepMin;
+  }
+
+  function isLoadedState(value: RythmState | null | undefined): value is RythmState {
+    return Boolean(value && value.settings && Array.isArray(value.activities) && Array.isArray(value.timeline));
+  }
 
   async function focusToday(): Promise<void> {
     await tick();
@@ -158,7 +163,7 @@
     if (!$selectedActivityId) return;
     const current = get(appState);
     if (!current) return;
-    const activity = activityMap(current).get($selectedActivityId);
+    const activity = get(activityLookup).get($selectedActivityId);
     if (!activity) return;
     const step = current.settings.timeStepMin || 5;
     const startAbsMin = clampToStep(atAbsMin, step);
@@ -205,15 +210,17 @@
   function blockClick(id: string, item?: ActivityTimelineItem, rows: ColumnRow[] = [], rowIndex = -1, isCurrent = false): void {
     if (Date.now() < suppressClickUntil) return;
     if ($selectedActivityId && $editMode) {
-      const item = state.timeline.find((entry): entry is ActivityTimelineItem => entry.type === "activity" && entry.id === id);
-      const activity = $selectedActivityId ? map.get($selectedActivityId) : null;
+      const current = get(appState);
+      if (!current) return;
+      const item = current.timeline.find((entry): entry is ActivityTimelineItem => entry.type === "activity" && entry.id === id);
+      const activity = $selectedActivityId ? get(activityLookup).get($selectedActivityId) : null;
       if (!item || !activity) return;
       if (item.systemRole === "sleep") {
         showToast("Сон нельзя заменить другой активностью.");
         selectedActivityId.set(null);
         return;
       }
-      const step = state.settings.timeStepMin || 5;
+      const step = current.settings.timeStepMin || 5;
       const duration = Math.max(step, clampToStep(activity.defaultDurationMin, step));
       selectedActivityId.set(null);
       selectedSystem.set(null);
@@ -276,20 +283,24 @@
   }
 
   function updateStart(item: ActivityTimelineItem, value: string): void {
-    const step = state.settings.timeStepMin || 5;
-    const next = clampToStep(parseClock(value, item.startAbsMin, state), step);
+    const current = get(appState);
+    if (!current) return;
+    const step = current.settings.timeStepMin || 5;
+    const next = clampToStep(parseClock(value, item.startAbsMin, current), step);
     updateItem(item.id, { startAbsMin: Math.min(next, item.endAbsMin - step) });
   }
 
   function updateEnd(item: ActivityTimelineItem, value: string): void {
-    const step = state.settings.timeStepMin || 5;
-    let next = clampToStep(parseClock(value, item.endAbsMin, state), step);
+    const current = get(appState);
+    if (!current) return;
+    const step = current.settings.timeStepMin || 5;
+    let next = clampToStep(parseClock(value, item.endAbsMin, current), step);
     while (next <= item.startAbsMin) next += DAY_MIN;
     updateItem(item.id, { endAbsMin: Math.max(next, item.startAbsMin + step) });
   }
 
   function updateDuration(item: ActivityTimelineItem, value: string | number): void {
-    const step = state.settings.timeStepMin || 5;
+    const step = timeStep();
     const duration = Math.max(step, clampToStep(value, step));
     updateItem(item.id, { endAbsMin: item.startAbsMin + duration });
   }
@@ -337,7 +348,7 @@
     const end = Number(body.dataset.end);
     const raw = pointerMinuteInBody(event, body, drag?.layout || renderLayout) - pointerOffsetMin;
     const maxStart = Math.max(start, end - duration);
-    return Math.min(maxStart, Math.max(start, clampToStep(raw, state.settings.timeStepMin || 5)));
+    return Math.min(maxStart, Math.max(start, clampToStep(raw, timeStep())));
   }
 
   function minuteFromPointerTop(event: PointerEvent, duration = 0, pointerOffsetEm = 0): number | null {
@@ -348,7 +359,7 @@
     if (!column) return null;
     const raw = minuteFromLayout(column, pointerEmInBody(event, body) - pointerOffsetEm, drag?.layout || renderLayout);
     const maxStart = Math.max(column.start, column.end - duration);
-    return Math.min(maxStart, Math.max(column.start, clampToStep(raw, state.settings.timeStepMin || 5)));
+    return Math.min(maxStart, Math.max(column.start, clampToStep(raw, timeStep())));
   }
 
   function minuteFromOriginalColumn(event: PointerEvent, pointerOffsetMin = 0): number | null {
@@ -356,7 +367,7 @@
     const body = document.querySelector<HTMLElement>(`.day-body[data-column-index="${drag.columnIndex}"]`);
     if (!body) return null;
     const raw = pointerMinuteInBody(event, body, drag.layout) - pointerOffsetMin;
-    return Math.min(drag.columnEnd, Math.max(drag.columnStart, clampToStep(raw, state.settings.timeStepMin || 5)));
+    return Math.min(drag.columnEnd, Math.max(drag.columnStart, clampToStep(raw, timeStep())));
   }
 
   function startDrag(event: PointerEvent, item: ActivityTimelineItem, mode: DragMode): void {
@@ -414,7 +425,7 @@
   function moveDrag(event: PointerEvent): void {
     if (!drag) return;
     event.preventDefault();
-    const step = state.settings.timeStepMin || 5;
+    const step = timeStep();
     const fallbackSlotPx = Math.max(1, drag.layout.baseSlotEm * ROOT_FONT_PX);
     const delta = clampToStep(((event.clientY - drag.pointerStartY + dragScrollDeltaY()) / fallbackSlotPx) * drag.layout.step, step);
     if (drag.mode === "start") {
@@ -450,19 +461,15 @@
     </div>
   {/if}
   <div class="week-scroll">
-    <div class="week-grid" style={`--day-count:${columns.length};--five-min-height:${weekUnit(renderLayout.baseSlotEm)};--mobile-week-scale:${state.settings.mobileWeekScale || 1}`}>
+    <div class="week-grid" style={`--day-count:${columns.length};--five-min-height:${weekUnit(renderLayout.baseSlotEm)};--mobile-week-scale:${$mobileWeekScale}`}>
       {#each columns as column, columnIndex}
         <WeekDay
-          {state}
           {column}
           {columnIndex}
           rows={rowsByColumn[columnIndex] || []}
           afterRows={afterRowsByColumn[columnIndex] || []}
           sleep={sleepsByColumn[columnIndex]}
-          activities={map}
           {renderLayout}
-          {todayIndex}
-          {currentAbsMin}
           {endTimeOverrides}
           onInsertAt={insertAt}
           {onOpenItem}

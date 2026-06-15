@@ -1,4 +1,4 @@
-import type { Activity, ActivityTimelineItem, DayColumn, RythmState } from "./types";
+import type { Activity, ActivityTimelineItem, DayColumn, RythmSettings, RythmState, TimelineItem } from "./types";
 import {
   blocksInColumn,
   colorWithAlpha,
@@ -81,9 +81,16 @@ export function currentWeekdayIndex(date: Date): number {
   return (date.getDay() + 6) % 7;
 }
 
-export function currentScenarioMinute(date: Date, state: RythmState, todayIndex: number): number {
+export function formatClockAt(absMin: number, weekStartClockMin = 0): string {
+  const clock = ((weekStartClockMin + absMin) % DAY_MIN + DAY_MIN) % DAY_MIN;
+  const hours = Math.floor(clock / 60);
+  const minutes = Math.floor(clock % 60);
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+export function currentScenarioMinute(date: Date, weekStartClockMin: number, todayIndex: number): number {
   const clock = date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60 + date.getMilliseconds() / 60_000;
-  const weekStart = state.settings.weekStartClockMin || 0;
+  const weekStart = weekStartClockMin || 0;
   const dayMinute = ((clock - weekStart) % DAY_MIN + DAY_MIN) % DAY_MIN;
   return todayIndex * DAY_MIN + dayMinute;
 }
@@ -108,15 +115,15 @@ export function blockMinHeightEm(editing: boolean): number {
   return editing ? MIN_EDIT_BLOCK_HEIGHT_EM : MIN_VIEW_BLOCK_HEIGHT_EM;
 }
 
-export function createWeekLayout(dayColumns: DayColumn[], columnRowsList: ColumnRow[][], editing: boolean, state: RythmState): WeekLayout {
+export function createWeekLayout(dayColumns: DayColumn[], columnRowsList: ColumnRow[][], editing: boolean, settings: RythmSettings): WeekLayout {
   return createWeekLayoutModel({
     columns: dayColumns,
     rowsByColumn: columnRowsList,
     step: 5,
-    baseSlotEm: Math.max(0.01, Number(state.settings.pxPer5Min || 2) / ROOT_FONT_PX),
+    baseSlotEm: Math.max(0.01, Number(settings.pxPer5Min || 2) / ROOT_FONT_PX),
     minSegmentHeightEm: blockMinHeightEm(editing),
-    smart: state.settings.smartWeekGrid !== false,
-    strategy: state.settings.weekLayoutStrategy
+    smart: settings.smartWeekGrid !== false,
+    strategy: settings.weekLayoutStrategy
   }) as WeekLayout;
 }
 
@@ -142,8 +149,8 @@ export function dayEndOffsetStyle(column: DayColumn, layout: WeekLayout): string
   return `height:${weekUnit(dayOffsetsEm(column, layout).endOffset)}`;
 }
 
-export function hourRules(column: DayColumn, layout: WeekLayout, state: RythmState): TimeRule[] {
-  if (state.settings.smartWeekGrid === false) return [];
+export function hourRules(column: DayColumn, layout: WeekLayout, smartWeekGrid: boolean): TimeRule[] {
+  if (smartWeekGrid === false) return [];
   const firstHour = Math.ceil(column.start / 60) * 60;
   const rules: TimeRule[] = [];
   for (let at = firstHour; at < column.end; at += 60) {
@@ -201,8 +208,8 @@ export function hasAttachedNextBlock(rows: ColumnRow[], rowIndex: number, item: 
   return next?.type === "block" && next.item.startAbsMin === item.endAbsMin;
 }
 
-export function itemOverlaps(item: ActivityTimelineItem, state: RythmState): boolean {
-  return state.timeline.some((entry) =>
+export function itemOverlaps(item: ActivityTimelineItem, timeline: TimelineItem[]): boolean {
+  return timeline.some((entry) =>
     entry.type === "activity" &&
     entry.id !== item.id &&
     item.startAbsMin < entry.endAbsMin &&
@@ -210,12 +217,12 @@ export function itemOverlaps(item: ActivityTimelineItem, state: RythmState): boo
   );
 }
 
-export function isSleepItem(item: ActivityTimelineItem, state: RythmState): boolean {
-  return item.systemRole === "sleep" || item.activityId === state.settings.sleepActivityId;
+export function isSleepItem(item: ActivityTimelineItem, sleepActivityId: string | null | undefined): boolean {
+  return item.systemRole === "sleep" || item.activityId === sleepActivityId;
 }
 
-export function isOutsideDay(item: ActivityTimelineItem, column: DayColumn, state: RythmState): boolean {
-  return !isSleepItem(item, state) && (item.startAbsMin < column.start || item.endAbsMin > column.end);
+export function isOutsideDay(item: ActivityTimelineItem, column: DayColumn, sleepActivityId: string | null | undefined): boolean {
+  return !isSleepItem(item, sleepActivityId) && (item.startAbsMin < column.start || item.endAbsMin > column.end);
 }
 
 export function nextColumnStart(columns: DayColumn[], columnIndex: number): number {
@@ -228,7 +235,7 @@ export function blocksAfterDayEnd(column: DayColumn, columnIndex: number, column
   return (state.timeline || [])
     .filter((item): item is ActivityTimelineItem =>
       item.type === "activity" &&
-      !isSleepItem(item, state) &&
+      !isSleepItem(item, state.settings.sleepActivityId) &&
       item.startAbsMin >= column.end &&
       item.startAbsMin < gapEnd
     )
