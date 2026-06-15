@@ -47,8 +47,9 @@
   $: isCurrent = showCurrentMarker && isCurrentActivity(currentAbsMin, item);
   $: showEndTime = shouldShowEndTime(endTimeOverrides, rows, rowIndex, item, isCurrent);
   $: compact = isCompact(item);
-  $: hasOverlap = itemOverlaps(item, $timelineItems);
-  $: outsideDay = column ? isOutsideDay(item, column, $sleepActivityId) : false;
+  $: checkPlacement = styleMode !== "decorative";
+  $: hasOverlap = checkPlacement && itemOverlaps(item, $timelineItems);
+  $: outsideDay = checkPlacement && column ? isOutsideDay(item, column, $sleepActivityId) : false;
   $: styleText = styleMode === "decorative"
     ? decorativeBlockStyle(activity, $editMode)
     : styleMode === "floating"
